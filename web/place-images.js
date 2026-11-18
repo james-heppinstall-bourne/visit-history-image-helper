@@ -1100,7 +1100,9 @@ function renderCandidates(list) {
     tile.title = cand.description || cand.name;
 
     const img = document.createElement("img");
-    img.src = cand.thumburl;
+    // No thumbnail means a blank tile, never the original: see "thumburl" in
+    // backend.py. The tile still works; choosing it loads the original once.
+    if (cand.thumburl) img.src = cand.thumburl;
     img.alt = "";
     img.loading = "lazy";
 

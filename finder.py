@@ -16,8 +16,10 @@ The card and the hero are searched independently. A photo that crops well to
 import collections
 import io
 import json
+import math
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -27,8 +29,16 @@ import urllib.request
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
-# Commons rejects anonymous clients, so identify the app on every request.
-USER_AGENT = "VisitHistoryImageHelper/1.0 (place header image tool)"
+# Commons rejects anonymous clients, so identify the app on every request, in
+# the form Wikimedia's User-Agent policy asks for: name/version (contact)
+# library/version. Without the contact part ("may be blocked without notice")
+# upload.wikimedia.org held a 429 on this machine for several minutes on
+# 18 Nov 2026, well past the Retry-After it had sent.
+USER_AGENT = (
+    "VisitHistoryImageHelper/1.1 "
+    "(https://www.visithistory.online; place header image tool) "
+    f"Python-urllib/{sys.version_info.major}.{sys.version_info.minor}"
+)
 HTTP_TIMEOUT = 45
 HTTP_RETRIES = 2
 # Wikimedia rate-limits bursts, and the card and the hero both want the same
@@ -38,7 +48,12 @@ CACHE_MAX_BYTES = 96 * 1024 * 1024
 
 MODEL = "claude-opus-5"
 MAX_CANDIDATES_TO_VIEW = 6
-VIEW_THUMB_WIDTH = 800
+# Thumbnail widths must be one of Wikimedia's standard steps (20, 40, 60, 120,
+# 250, 330, 500, 960, 1280, 1920, 3840; mediawiki.org "Common thumbnail
+# sizes"). The imageinfo API rounds anything else up to the next step anyway,
+# and a hand-built URL at another width is refused with a 429. So the width is
+# written as the step actually served: this was 800, and Commons sent 960.
+VIEW_THUMB_WIDTH = 960
 MAX_TURNS = 12
 
 # Titles that are almost never a usable header photo. Cheap pre-filter only —
@@ -93,11 +108,33 @@ def _throttle():
         _last_request[0] = time.monotonic()
 
 
+# Host -> monotonic time before which Wikimedia has asked us not to come back.
+# Its Robot policy says to respect Retry-After on a 429, and asking again inside
+# the window only extends the block, so a request into it is refused here.
+_blocked_until = {}
+# Longest Retry-After worth waiting out with "Loading..." on screen. Anything
+# longer is reported, with the wait, rather than hanging the picker.
+MAX_INLINE_WAIT = 30
+
+
+def _rate_limited(host, wait):
+    secs = int(math.ceil(wait))
+    when = f"{secs} seconds" if secs < 90 else f"about {int(math.ceil(secs / 60))} minutes"
+    return FinderError(
+        f"{host} is limiting requests from this computer. Try again in {when}."
+    )
+
+
 def _http_get(url):
     """GETs with one or two backoff retries. Wikimedia answers a burst with 429,
     and the prompt is explicit that a rate-limit is worth waiting out once
-    rather than reporting as a failure."""
+    rather than reporting as a failure. A 429 is waited out for exactly as long
+    as Retry-After says when that is short, and otherwise reported."""
+    host = urllib.parse.urlsplit(url).netloc
     for attempt in range(HTTP_RETRIES + 1):
+        left = _blocked_until.get(host, 0) - time.monotonic()
+        if left > 0:
+            raise _rate_limited(host, left)
         _throttle()
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -105,12 +142,19 @@ def _http_get(url):
                 return resp.read()
         except urllib.error.HTTPError as exc:
             retryable = exc.code in (429, 500, 502, 503, 504)
-            if not retryable or attempt == HTTP_RETRIES:
-                raise FinderError(f"HTTP {exc.code} from {urllib.parse.urlsplit(url).netloc}")
             try:
                 wait = float(exc.headers.get("Retry-After") or 0)
             except (TypeError, ValueError):
                 wait = 0
+            if exc.code == 429:
+                wait = max(wait, 2.0 * (attempt + 1))
+                if wait > MAX_INLINE_WAIT or attempt == HTTP_RETRIES:
+                    _blocked_until[host] = time.monotonic() + wait
+                    raise _rate_limited(host, wait)
+                time.sleep(wait)
+                continue
+            if not retryable or attempt == HTTP_RETRIES:
+                raise FinderError(f"HTTP {exc.code} from {host}")
             time.sleep(min(max(wait, 2.0 * (attempt + 1)), 30))
         except urllib.error.URLError as exc:
             if attempt == HTTP_RETRIES:

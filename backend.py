@@ -666,9 +666,14 @@ class Api(EmailApi):
         if not url or not url.lower().startswith(("http://", "https://")):
             return {"error": "Enter an http(s) image URL"}
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "visit-history-image-helper"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read()
+            # Through the finder's fetcher, not a bare urlopen. The picker's
+            # originals come from upload.wikimedia.org straight after the browser
+            # has pulled a page of thumbnails from the same host, and Wikimedia
+            # answers that burst with 429. A single unretried request turned the
+            # rate limit into "Could not load that image" (18 Nov 2026); the
+            # fetcher spaces requests, waits out Retry-After, and caches, so the
+            # card and the hero choosing the same file download it once.
+            data = finder._get_bytes(url)
             img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
             name = os.path.basename(url.split("?")[0]) or "downloaded"
             return self._slot_payload(slot, img, name)
@@ -959,7 +964,9 @@ class Api(EmailApi):
             allow_sharealike = bool(cfg.get("finder_allow_sharealike", True))
             spec = resolve_target(cfg, target if target in TARGETS else "card")
             min_width = max(2400, spec["width"]) if large_only else 1
-            THUMB = 420
+            # A Wikimedia standard thumbnail step (see VIEW_THUMB_WIDTH in
+            # finder.py). It was 420, which Commons served at 500 regardless.
+            THUMB = 500
 
             attempts = ["category", "search"] if mode == "auto" else [mode]
             items, used_mode, more = [], attempts[0], False
@@ -995,7 +1002,11 @@ class Api(EmailApi):
                     "title": c["title"],
                     "name": c["title"].replace("File:", "").rsplit(".", 1)[0],
                     "url": c["url"],
-                    "thumburl": c["thumburl"] or c["url"],
+                    # Never the original as a stand-in: if the thumbnail
+                    # request failed, a grid of tiles would each pull a
+                    # multi-megabyte original from upload.wikimedia.org at
+                    # once, the burst that earns a 429. A blank tile instead.
+                    "thumburl": c["thumburl"],
                     "page": c["descriptionurl"],
                     "width": c["width"],
                     "height": c["height"],
