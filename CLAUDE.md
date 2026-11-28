@@ -83,6 +83,11 @@ place (`PLACE_REFERENCES`) — whatever those foreign keys do on delete, it woul
 change users' data — and the dialog shows the refusal with the counts. Image
 files stay in the bucket, as with Clear.
 
+The placebar's **✎ Links** opens a dialog to edit the place's two URLs,
+`official_website` and `website`, through `Api.update_place_websites` (the same
+call as the Place Map's pin dialog). An empty field clears that column; a URL
+must start with http:// or https://, checked in the page and again in Python.
+
 Either panel can take the full width (the header's ⤢ toggle, or clicking the
 collapsed rail); `layoutMode` is "both" or the slot showing on its own. The
 canvas follows automatically via each stage's `ResizeObserver`, and

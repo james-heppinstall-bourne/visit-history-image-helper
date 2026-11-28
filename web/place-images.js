@@ -154,6 +154,14 @@ const btnDeleteConfirm = document.getElementById("pi-delete-confirm");
 const btnDeleteCancel = document.getElementById("pi-delete-cancel");
 const placeMetaEl = document.getElementById("pi-place-meta");
 const placeLinkButtons = Array.from(document.querySelectorAll("#pi-place-links .pi-link"));
+const btnEditLinks = document.getElementById("pi-edit-links");
+const linksOverlay = document.getElementById("pi-links-overlay");
+const linksTitle = document.getElementById("pi-links-title");
+const linksOfficialInput = document.getElementById("pi-links-official");
+const linksWebsiteInput = document.getElementById("pi-links-website");
+const linksStatus = document.getElementById("pi-links-status");
+const btnLinksSave = document.getElementById("pi-links-save");
+const btnLinksCancel = document.getElementById("pi-links-cancel");
 const filenameInput = document.getElementById("pi-filename");
 const btnFindAll = document.getElementById("pi-find-all");
 const picker = document.getElementById("pi-picker");
@@ -1329,6 +1337,7 @@ function renderPlaceLinks() {
     btn.disabled = !url;
     btn.title = url || "";
   }
+  btnEditLinks.hidden = !selectedPlace;
 }
 
 for (const btn of placeLinkButtons) {
@@ -1343,6 +1352,105 @@ for (const btn of placeLinkButtons) {
     }
   });
 }
+
+// --- Edit links ------------------------------------------------------------
+// Both URLs are saved together through update_place_websites, the same call the
+// Place Map's pin dialog uses. An empty field clears that column.
+
+function openLinks() {
+  if (!selectedPlace) return;
+  endRename();
+  const place = selectedPlace;
+  linksTitle.textContent = `Links: ${place.name}`;
+  linksOfficialInput.value = place.official_website || "";
+  linksWebsiteInput.value = place.website || "";
+  linksOfficialInput.disabled = false;
+  linksWebsiteInput.disabled = false;
+  linksStatus.textContent = "";
+  btnLinksSave.disabled = false;
+  linksOverlay.dataset.placeId = place.id;
+  linksOverlay.hidden = false;
+  linksOfficialInput.focus();
+  linksOfficialInput.select();
+}
+
+function closeLinks() {
+  linksOverlay.hidden = true;
+  delete linksOverlay.dataset.placeId;
+}
+
+function linkProblem(url) {
+  if (!url) return null;
+  if (!/^https?:\/\//i.test(url)) return "must start with http:// or https://";
+  try {
+    new URL(url);
+  } catch (e) {
+    return "is not a valid URL";
+  }
+  return null;
+}
+
+async function saveLinks() {
+  const place = places.find((p) => String(p.id) === linksOverlay.dataset.placeId);
+  if (!place) return closeLinks();
+  const official = linksOfficialInput.value.trim();
+  const website = linksWebsiteInput.value.trim();
+  for (const [label, url] of [["Official site", official], ["Website", website]]) {
+    const problem = linkProblem(url);
+    if (problem) {
+      linksStatus.textContent = `${label} ${problem}`;
+      return;
+    }
+  }
+  if (official === (place.official_website || "") && website === (place.website || "")) {
+    closeLinks();
+    return;
+  }
+  btnLinksSave.disabled = true;
+  linksOfficialInput.disabled = true;
+  linksWebsiteInput.disabled = true;
+  linksStatus.textContent = "Saving…";
+  let result;
+  try {
+    result = await pywebview.api.update_place_websites(place.id, official, website);
+  } catch (e) {
+    result = { error: String(e) };
+  }
+  if (!result || result.error) {
+    linksStatus.textContent = "Save failed: " + ((result && result.error) || "unknown error");
+    btnLinksSave.disabled = false;
+    linksOfficialInput.disabled = false;
+    linksWebsiteInput.disabled = false;
+    return;
+  }
+  place.official_website = official || null;
+  place.website = website || null;
+  closeLinks();
+  if (selectedPlace === place) renderPlaceLinks();
+  setStatus(`Saved links for ${place.name}`);
+}
+
+btnEditLinks.addEventListener("click", openLinks);
+btnLinksCancel.addEventListener("click", closeLinks);
+btnLinksSave.addEventListener("click", saveLinks);
+linksOverlay.addEventListener("click", (e) => {
+  if (e.target === linksOverlay) closeLinks();
+});
+for (const input of [linksOfficialInput, linksWebsiteInput]) {
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveLinks();
+    }
+  });
+}
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !linksOverlay.hidden) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    closeLinks();
+  }
+}, true);
 
 renderPlaceLinks();
 
@@ -1525,14 +1633,14 @@ document.getElementById("btn-folder").addEventListener("click", async () => {
 // Paste an image from the clipboard into whichever panel was last used.
 window.addEventListener("paste", async (e) => {
   const item = Array.from(e.clipboardData.items).find((i) => i.type.startsWith("image/"));
-  if (!item) return;
+  if (!item || !linksOverlay.hidden || !deleteOverlay.hidden) return;
   const target = focusedPanel || panels.card;
   await target.loadFile(item.getAsFile());
 });
 
 // Arrow keys nudge the focused panel by a pixel.
 window.addEventListener("keydown", (e) => {
-  if (!picker.hidden || !deleteOverlay.hidden) return;
+  if (!picker.hidden || !deleteOverlay.hidden || !linksOverlay.hidden) return;
   const tag = document.activeElement.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const panel = focusedPanel;

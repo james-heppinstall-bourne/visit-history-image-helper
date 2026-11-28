@@ -3521,7 +3521,8 @@ body {
   display: none;
 }
 
-#pi-delete-overlay {
+#pi-delete-overlay,
+#pi-links-overlay {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
@@ -3531,11 +3532,13 @@ body {
   z-index: 200;
 }
 
-#pi-delete-overlay[hidden] {
+#pi-delete-overlay[hidden],
+#pi-links-overlay[hidden] {
   display: none;
 }
 
-#pi-delete-dialog {
+#pi-delete-dialog,
+#pi-links-dialog {
   background: #16213e;
   border: 1px solid #0f3460;
   border-radius: 8px;
@@ -3544,7 +3547,8 @@ body {
   overflow: hidden;
 }
 
-#pi-delete-title {
+#pi-delete-title,
+#pi-links-title {
   padding: 10px 16px;
   border-bottom: 1px solid #0f3460;
   font-size: 14px;
@@ -3557,7 +3561,8 @@ body {
   line-height: 1.5;
 }
 
-#pi-delete-footer {
+#pi-delete-footer,
+#pi-links-footer {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3565,13 +3570,15 @@ body {
   border-top: 1px solid #0f3460;
 }
 
-#pi-delete-status {
+#pi-delete-status,
+#pi-links-status {
   flex: 1;
   color: #fa6;
   font-size: 12px;
 }
 
-#pi-delete-footer button {
+#pi-delete-footer button,
+#pi-links-footer button {
   padding: 6px 16px;
   border: 1px solid #0f3460;
   border-radius: 4px;
@@ -3581,11 +3588,13 @@ body {
   font-size: 13px;
 }
 
-#pi-delete-footer button:hover:not(:disabled) {
+#pi-delete-footer button:hover:not(:disabled),
+#pi-links-footer button:hover:not(:disabled) {
   background: #1a5276;
 }
 
-#pi-delete-footer button:disabled {
+#pi-delete-footer button:disabled,
+#pi-links-footer button:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -3597,6 +3606,74 @@ body {
 
 #pi-delete-footer button.danger:hover:not(:disabled) {
   background: #b91c1c;
+}
+
+#pi-links-dialog {
+  width: 520px;
+}
+
+#pi-links-footer button.primary {
+  background: #2470a0;
+  border-color: #2470a0;
+}
+
+#pi-links-footer button.primary:hover:not(:disabled) {
+  background: #1d5c84;
+}
+
+#pi-links-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.pi-links-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #8fb8e0;
+}
+
+.pi-links-field input {
+  padding: 6px 8px;
+  border: 1px solid #0f3460;
+  border-radius: 4px;
+  background: #1a1a2e;
+  color: #eee;
+  font-size: 13px;
+}
+
+.pi-links-field input:focus {
+  outline: none;
+  border-color: #2470a0;
+}
+
+.pi-links-hint {
+  font-size: 12px;
+  color: #889;
+}
+
+/* The pencil sits with the link buttons, styled as one of them. */
+#pi-edit-links {
+  padding: 5px 10px;
+  border: 1px dashed #0f3460;
+  border-radius: 4px;
+  background: transparent;
+  color: #8fb8e0;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#pi-edit-links:hover {
+  background: #0f3460;
+  color: #eee;
+}
+
+#pi-edit-links[hidden] {
+  display: none;
 }
 
 /* Email */

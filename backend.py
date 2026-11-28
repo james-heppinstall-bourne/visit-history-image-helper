@@ -402,15 +402,19 @@ class Api(EmailApi):
             client = self._get_supabase_client()
             if client is None:
                 return {"error": "Supabase not configured"}
+            official_website = (official_website or "").strip()
+            website = (website or "").strip()
             for url in (official_website, website):
                 if url and not url.lower().startswith(("http://", "https://")):
                     return {"error": "URLs must start with http:// or https://"}
-            client.table("places").update(
+            result = client.table("places").update(
                 {
                     "official_website": official_website or None,
                     "website": website or None,
                 }
             ).eq("id", place_id).execute()
+            if not result.data:
+                return {"error": "No place was updated"}
             return {"success": True}
         except Exception as e:
             return {"error": str(e)}

@@ -42,6 +42,7 @@
         <div id="pi-place-links">
           <button class="pi-link" data-field="official_website" disabled>Official site</button>
           <button class="pi-link" data-field="website" disabled>Website</button>
+          <button id="pi-edit-links" title="Edit the official site and website URLs" hidden>✎ Links</button>
         </div>
         <button id="pi-find-all" class="pi-find" disabled>Find both with Claude</button>
         <label class="pi-field" title="Base filename. The hero is saved with a -hero suffix.">
@@ -206,6 +207,28 @@
           <button id="pi-picker-close" title="Close (Esc)">✕</button>
         </div>
         <div id="pi-picker-grid"></div>
+      </div>
+
+      <div id="pi-links-overlay" hidden>
+        <div id="pi-links-dialog" role="dialog" aria-labelledby="pi-links-title">
+          <div id="pi-links-title">Links</div>
+          <div id="pi-links-body">
+            <label class="pi-links-field">
+              <span>Official site</span>
+              <input id="pi-links-official" type="text" placeholder="https://..." autocomplete="off" spellcheck="false">
+            </label>
+            <label class="pi-links-field">
+              <span>Website</span>
+              <input id="pi-links-website" type="text" placeholder="https://..." autocomplete="off" spellcheck="false">
+            </label>
+            <div class="pi-links-hint">Leave a field empty to remove that link.</div>
+          </div>
+          <div id="pi-links-footer">
+            <span id="pi-links-status"></span>
+            <button id="pi-links-save" class="primary">Save</button>
+            <button id="pi-links-cancel">Cancel</button>
+          </div>
+        </div>
       </div>
 
       <div id="pi-delete-overlay" hidden>
