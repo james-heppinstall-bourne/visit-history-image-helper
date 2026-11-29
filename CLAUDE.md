@@ -282,6 +282,16 @@ there since. Four tabs:
   what it is about to send and refuses on any difference, so no stray click,
   script or changed list can send a batch without it. A test send is a plain
   yes/no and is never written to the sent log.
+  **A "try later" from the server (any 4xx) stops the run and logs nothing
+  for that address**, so the next run retries it; so does a dropped
+  connection. Only a refusal for good (5xx) is logged as `refused`, and three
+  of those in a row also stop the run. Until 29 Nov 2026 a 4xx was logged as
+  `refused` and the run carried on, and since `read_log()` reads every
+  address in the sent log as done, the 24 people IONOS's `450 Mail send limit
+  exceeded` refused on 28 Nov had to be taken out of the log by hand before
+  each resume. That limit looked like about 50 an hour, shared with the
+  website's own emails from the same mailbox; see `docs/account-emails-plan.md`
+  in the website repo.
 - **Results.** What a set of addresses did in a window: map opens, visits,
   My sites layers and sites made, subscriptions started. Run it over the list
   with an end date on the day of sending for a baseline, then over the sent

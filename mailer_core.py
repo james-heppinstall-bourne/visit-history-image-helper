@@ -26,13 +26,20 @@ DEFAULT_PORT = 587
 
 # IONOS throttles per hour and per day and the limit depends on the plan, so
 # these defaults are deliberately timid. Raise them once the real number is
-# known.
+# known. On 28 Nov 2026 it refused at about 50 messages an hour, counting the
+# website's own emails from the same mailbox, so a run of 40 fits only when
+# the website is quiet; 20 to 25 a run worked that afternoon.
 DEFAULT_DELAY = 8.0
 DEFAULT_LIMIT = 40
 
 # Some SMTP servers drop a connection that has sent many messages. Rather than
 # find out which number that is, reconnect regularly.
 DEFAULT_RECONNECT_EVERY = 20
+
+# Permanent refusals in a row that end a run. One is a bad address; several
+# together are the server refusing everything for a reason it reports as
+# permanent, and carrying on would log the whole list as refused.
+MAX_REFUSALS_IN_A_ROW = 3
 
 # The suppression list. Separate from the sent log and never cleared, because
 # the two answer different questions: the log says "already done with THIS
@@ -264,6 +271,27 @@ def check_connection(cfg: SmtpConfig) -> str:
             pass
 
 
+def refusal_reply(exc: smtplib.SMTPException) -> tuple[int | None, str]:
+    """The server's code and text from a refusal, for one recipient.
+
+    `SMTPRecipientsRefused` carries a dict of recipient to (code, message);
+    one message goes to one recipient here, so it has one entry.
+    `SMTPDataError` carries them as attributes.
+    """
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        replies = list(exc.recipients.values())
+        code, raw = replies[0] if replies else (None, b"")
+    else:
+        code, raw = getattr(exc, "smtp_code", None), getattr(exc, "smtp_error", b"")
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    return code, " ".join(text.split())
+
+
+def is_temporary(code: int | None) -> bool:
+    """A 4xx reply: refused for now, try again later. SMTP's own rule."""
+    return code is not None and 400 <= code < 500
+
+
 def send_batch(
     cfg: SmtpConfig,
     msg: Message,
@@ -282,11 +310,19 @@ def send_batch(
     between messages so a caller with a Stop button can interrupt cleanly,
     after a send rather than during one.
 
-    A refused recipient is recorded and the run continues, because one bad
-    address is not a reason to abandon the rest. A connection-level failure
-    stops the run, because a server that has begun throttling should not be
-    hammered, and the address it failed on is deliberately left out of the log
-    so the next run retries it.
+    A recipient refused for good (a 5xx, such as no such mailbox) is logged as
+    `refused` and the run continues, because one bad address is not a reason to
+    abandon the rest; the log then keeps it out of every later run, which is
+    right for an address that can never work. Three of those in a row stop the
+    run, because that is the server and not the addresses.
+
+    A refusal for now (a 4xx) stops the run and is **not** logged, and so does
+    a connection-level failure: a server that has begun throttling should not
+    be hammered, and the address it failed on is left out of the log so the
+    next run retries it. Until 29 Nov 2026 a 4xx was treated as a bad address:
+    on 28 Nov IONOS's `450 Mail send limit exceeded` was logged as `refused`
+    for 24 people, which `read_log()` reads as done, and they had to be taken
+    out of the log by hand before each resume.
     """
     result = BatchResult()
     total = len(recipients)
@@ -302,6 +338,7 @@ def send_batch(
     emit("info", detail=f"connecting to {cfg.host}:{cfg.port}")
     server = connect(cfg)
     emit("info", detail="signed in")
+    refused_in_a_row = 0
 
     try:
         for i, address in enumerate(recipients, start=1):
@@ -322,11 +359,36 @@ def send_batch(
             try:
                 server.send_message(build_message(msg, address))
             except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError) as exc:
+                code, text = refusal_reply(exc)
+                if is_temporary(code):
+                    # "Try later", not "no such address": IONOS's send limit
+                    # is a 450. Every recipient after this one would get the
+                    # same answer, so stop, and leave the address out of the
+                    # log so the next run retries it, as for a dropped
+                    # connection.
+                    result.stopped = True
+                    result.stopped_on = address
+                    result.reason = (
+                        f"the server said try later ({code} {text}). "
+                        f"Not logged, so the next run retries {address}"
+                    )
+                    emit("stopped", address, result.reason, i)
+                    break
                 result.refused += 1
                 result.refusals.append((address, str(exc)))
                 if log_path:
                     append_log(log_path, address, "refused")
                 emit("refused", address, str(exc), i)
+                refused_in_a_row += 1
+                if refused_in_a_row >= MAX_REFUSALS_IN_A_ROW:
+                    result.stopped = True
+                    result.stopped_on = address
+                    result.reason = (
+                        f"{refused_in_a_row} refusals in a row, the last {code} {text}. "
+                        "One bad address is normal; several together is the server"
+                    )
+                    emit("stopped", address, result.reason, i)
+                    break
             except (smtplib.SMTPException, OSError) as exc:
                 result.stopped = True
                 result.stopped_on = address
@@ -334,6 +396,7 @@ def send_batch(
                 emit("stopped", address, str(exc), i)
                 break
             else:
+                refused_in_a_row = 0
                 result.sent += 1
                 if log_path:
                     append_log(log_path, address, "sent")
