@@ -18,7 +18,12 @@
   <div id="pi-layout">
     <aside id="pi-sidebar">
       <div id="pi-filters">
+        <button id="pi-resume" title="Go back to the place you marked, with the country and filter it was marked under" hidden></button>
         <input id="pi-search" type="text" placeholder="Search name, town or county…" autocomplete="off">
+        <!-- Filled by renderCountries() from the countries in the loaded list. -->
+        <select id="pi-country">
+          <option value="">All countries</option>
+        </select>
         <select id="pi-filter">
           <option value="all">All places</option>
           <option value="no-card">Missing card image</option>
@@ -44,6 +49,7 @@
           <button class="pi-link" data-field="website" disabled>Website</button>
           <button id="pi-edit-links" title="Edit the official site and website URLs" hidden>✎ Links</button>
         </div>
+        <button id="pi-mark" title="Remember this place, so Resume can bring you back to it next time" hidden>Mark</button>
         <button id="pi-find-all" class="pi-find" disabled>Find both with Claude</button>
         <label class="pi-field" title="Base filename. The hero is saved with a -hero suffix.">
           <span>File</span>

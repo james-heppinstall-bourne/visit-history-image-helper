@@ -25,6 +25,26 @@ except ImportError:
 
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+
+# What the Place Images screen remembers between runs: the country and filter,
+# and the place marked to come back to. Not config.json, which in the one-file
+# exe is unpacked to a temporary folder each launch, so anything written to it
+# is gone when the app closes. Not localStorage either: pywebview runs in
+# private mode by default and keeps none.
+PLACE_IMAGES_STATE = os.path.join(
+    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+    "VisitHistory",
+    "image-helper",
+    "place-images.json",
+)
+
+# places.country is typed by hand in places: " England", "Northen Ireland".
+COUNTRY_FIXES = {"northen ireland": "Northern Ireland", "isle of man": "Isle of Man"}
+
+
+def _tidy_country(value):
+    text = " ".join((value or "").split())
+    return COUNTRY_FIXES.get(text.lower(), text)
 DEFAULT_CONFIG = {
     "crop_width": 1200,
     "crop_height": 600,
@@ -633,7 +653,7 @@ class Api(EmailApi):
             while True:
                 result = (
                     client.table("places")
-                    .select("id, name, town, county, image_path, hero_image_path, "
+                    .select("id, name, town, county, country, image_path, hero_image_path, "
                             "official_website, website")
                     .order("name")
                     .range(offset, offset + PAGE_SIZE - 1)
@@ -644,9 +664,30 @@ class Api(EmailApi):
                 if len(rows) < PAGE_SIZE:
                     break
                 offset += PAGE_SIZE
+            for place in all_places:
+                place["country"] = _tidy_country(place.get("country"))
             return {"places": all_places, "image_base_url": image_base_url}
         except Exception as e:
             return {"places": [], "image_base_url": "", "error": str(e)}
+
+    def get_place_images_state(self):
+        """The Place Images screen's remembered country, filter and marked place."""
+        try:
+            with open(PLACE_IMAGES_STATE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def save_place_images_state(self, state):
+        current = self.get_place_images_state()
+        current.update(state or {})
+        try:
+            os.makedirs(os.path.dirname(PLACE_IMAGES_STATE), exist_ok=True)
+            with open(PLACE_IMAGES_STATE, "w", encoding="utf-8") as f:
+                json.dump(current, f, indent=2, ensure_ascii=False)
+            return {"ok": True, "state": current}
+        except OSError as e:
+            return {"ok": False, "error": str(e), "state": current}
 
     def open_slot_image(self, slot):
         file_types = ("Image Files (*.jpg;*.jpeg;*.png;*.webp)",)

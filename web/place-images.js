@@ -136,6 +136,9 @@ let imageBaseUrl = "";
 let selectedPlace = null;
 let visiblePlaces = [];
 const panels = {};
+// Remembered between runs by save_place_images_state(): { country, filter,
+// mark: { id, name, country, filter } }. See PLACE_IMAGES_STATE in backend.py.
+let savedState = {};
 
 // DOM
 const statusText = document.getElementById("status-text");
@@ -143,6 +146,9 @@ const listEl = document.getElementById("pi-list");
 const countEl = document.getElementById("pi-count");
 const searchInput = document.getElementById("pi-search");
 const filterSelect = document.getElementById("pi-filter");
+const countrySelect = document.getElementById("pi-country");
+const btnResume = document.getElementById("pi-resume");
+const btnMark = document.getElementById("pi-mark");
 const placeNameEl = document.getElementById("pi-place-name");
 const placeNameInput = document.getElementById("pi-place-name-input");
 const btnRename = document.getElementById("pi-rename");
@@ -1273,15 +1279,52 @@ function matchesSearch(place, term) {
     .some((v) => v.toLowerCase().includes(term));
 }
 
+// "" is every country. A place with no country is listed under "(no country)".
+const NO_COUNTRY = "(no country)";
+
+function countryOf(place) {
+  return place.country || NO_COUNTRY;
+}
+
+function matchesCountry(place, country) {
+  return !country || countryOf(place) === country;
+}
+
+// The country options come from the places loaded, largest first, so a new
+// country appears without touching this file.
+function renderCountries() {
+  const counts = new Map();
+  for (const p of places) counts.set(countryOf(p), (counts.get(countryOf(p)) || 0) + 1);
+  const wanted = countrySelect.value || savedState.country || "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = `All countries (${places.length})`;
+  const options = [all];
+  for (const [country, n] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    const opt = document.createElement("option");
+    opt.value = country;
+    opt.textContent = `${country} (${n})`;
+    options.push(opt);
+  }
+  countrySelect.replaceChildren(...options);
+  // A remembered country that has since gone falls back to all of them.
+  countrySelect.value = counts.has(wanted) ? wanted : "";
+}
+
 function renderList() {
   const term = searchInput.value.trim().toLowerCase();
   const filter = FILTERS[filterSelect.value] || FILTERS.all;
-  visiblePlaces = places.filter((p) => filter(p) && matchesSearch(p, term));
+  const country = countrySelect.value;
+  const inCountry = places.filter((p) => matchesCountry(p, country));
+  visiblePlaces = inCountry.filter((p) => filter(p) && matchesSearch(p, term));
+  const markId = savedState.mark && savedState.mark.id;
 
   const frag = document.createDocumentFragment();
   for (const place of visiblePlaces) {
     const row = document.createElement("div");
-    row.className = "pi-row" + (selectedPlace && selectedPlace.id === place.id ? " selected" : "");
+    row.className = "pi-row"
+      + (selectedPlace && selectedPlace.id === place.id ? " selected" : "")
+      + (markId === place.id ? " marked" : "");
     row.dataset.id = place.id;
 
     const name = document.createElement("div");
@@ -1308,9 +1351,88 @@ function renderList() {
   }
   listEl.replaceChildren(frag);
 
-  const missingCard = places.filter((p) => !p.image_path).length;
-  const missingHero = places.filter((p) => !p.hero_image_path).length;
-  countEl.textContent = `${visiblePlaces.length} of ${places.length} shown · ${missingCard} without card · ${missingHero} without hero`;
+  // The totals follow the country, so "without card" is what is left to do there.
+  const missingCard = inCountry.filter((p) => !p.image_path).length;
+  const missingHero = inCountry.filter((p) => !p.hero_image_path).length;
+  const where = country ? ` in ${country}` : "";
+  countEl.textContent = `${visiblePlaces.length} of ${inCountry.length}${where} shown · ${missingCard} without card · ${missingHero} without hero`;
+  renderMarkControls();
+}
+
+// --- Mark and resume -------------------------------------------------------
+
+function renderMarkControls() {
+  const mark = savedState.mark;
+  btnResume.hidden = !mark;
+  if (mark) {
+    btnResume.textContent = `↩ Resume at ${mark.name}`;
+    btnResume.title = `Go back to ${mark.name}`
+      + (mark.country ? ` (${mark.country})` : "")
+      + ", with the country and filter it was marked under";
+  }
+  btnMark.hidden = !selectedPlace;
+  const isMarked = !!(selectedPlace && mark && mark.id === selectedPlace.id);
+  btnMark.classList.toggle("marked", isMarked);
+  btnMark.textContent = isMarked ? "⚑ Marked" : "⚑ Mark";
+}
+
+async function saveState(changes) {
+  Object.assign(savedState, changes);
+  try {
+    const result = await pywebview.api.save_place_images_state(changes);
+    if (result && !result.ok) setStatus("Could not remember that: " + result.error);
+  } catch (e) {
+    setStatus("Could not remember that: " + e);
+  }
+}
+
+async function markSelected() {
+  if (!selectedPlace) return;
+  await saveState({
+    mark: {
+      id: selectedPlace.id,
+      name: selectedPlace.name,
+      country: countrySelect.value,
+      filter: filterSelect.value,
+    },
+  });
+  renderList();
+  setStatus(`Marked ${selectedPlace.name}. Resume will bring you back here.`);
+}
+
+// Back to the mark, under the country and filter it was marked with. If the
+// place no longer shows there (it has its images now, so "missing" filters
+// drop it, or it was deleted), carry on from the next place after it.
+async function resume() {
+  const mark = savedState.mark;
+  if (!mark) return;
+  searchInput.value = "";
+  if (mark.country !== undefined) {
+    countrySelect.value = mark.country;
+    if (countrySelect.value !== mark.country) countrySelect.value = "";
+  }
+  if (mark.filter && FILTERS[mark.filter]) filterSelect.value = mark.filter;
+  await saveState({ country: countrySelect.value, filter: filterSelect.value });
+  renderList();
+
+  let target = visiblePlaces.find((p) => p.id === mark.id);
+  let note = "";
+  if (!target) {
+    const index = places.findIndex((p) => p.id === mark.id);
+    const visible = new Set(visiblePlaces);
+    target = index >= 0
+      ? places.slice(index + 1).find((p) => visible.has(p))
+      : visiblePlaces.find((p) => p.name.localeCompare(mark.name) > 0);
+    note = target ? ` (${mark.name} is no longer in this list, so the next one after it)` : "";
+  }
+  if (!target) {
+    setStatus(`Nothing left after ${mark.name} in this list`);
+    return;
+  }
+  await selectPlace(target);
+  const row = listEl.querySelector(`.pi-row[data-id="${CSS.escape(String(target.id))}"]`);
+  if (row) row.scrollIntoView({ block: "center" });
+  if (note) setStatus(`Resumed at ${target.name}${note}`);
 }
 
 async function selectPlace(place) {
@@ -1615,7 +1737,16 @@ listEl.addEventListener("click", (e) => {
 });
 
 searchInput.addEventListener("input", renderList);
-filterSelect.addEventListener("change", renderList);
+filterSelect.addEventListener("change", () => {
+  renderList();
+  saveState({ filter: filterSelect.value });
+});
+countrySelect.addEventListener("change", () => {
+  renderList();
+  saveState({ country: countrySelect.value });
+});
+btnMark.addEventListener("click", markSelected);
+btnResume.addEventListener("click", resume);
 
 document.getElementById("btn-back").addEventListener("click", () => {
   window.location.href = "home.html";
@@ -1681,6 +1812,7 @@ async function loadPlaces() {
     renderPlaceLinks();
     renderRenamable();
   }
+  renderCountries();
   renderList();
   for (const panel of Object.values(panels)) panel.render();
 }
@@ -1688,6 +1820,8 @@ async function loadPlaces() {
 async function init() {
   config = await pywebview.api.get_config();
   finderStatus = await pywebview.api.finder_ready();
+  savedState = (await pywebview.api.get_place_images_state()) || {};
+  if (savedState.filter && FILTERS[savedState.filter]) filterSelect.value = savedState.filter;
   for (const slot of Object.keys(TARGETS)) {
     panels[slot] = new Panel(slot);
     panels[slot].resize();

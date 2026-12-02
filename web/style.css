@@ -2635,6 +2635,58 @@ body {
   color: #8fa3c0;
 }
 
+/* Back to the marked place. Sits above the search, where it is seen on opening. */
+#pi-resume {
+  padding: 7px 10px;
+  border: 1px solid #e9a23b;
+  border-radius: 4px;
+  background: transparent;
+  color: #f2c27a;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#pi-resume:hover {
+  background: #e9a23b;
+  color: #1a1a2e;
+}
+
+#pi-resume[hidden],
+#pi-mark[hidden] {
+  display: none;
+}
+
+#pi-mark {
+  padding: 5px 10px;
+  border: 1px solid #0f3460;
+  border-radius: 4px;
+  background: #1a1a2e;
+  color: #f2c27a;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#pi-mark:hover {
+  background: #0f3460;
+}
+
+#pi-mark.marked {
+  border-color: #e9a23b;
+  background: #3a2c14;
+}
+
+/* The marked place's row in the list. */
+.pi-row.marked .pi-row-name::before {
+  content: "⚑ ";
+  color: #e9a23b;
+}
+
 #pi-list {
   flex: 1;
   overflow-y: auto;

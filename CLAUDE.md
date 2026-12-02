@@ -66,6 +66,21 @@ Both compose the same outputs through the same backend helpers (`apply_auto_enha
   Panels take a source from the file dialog, a paste, a drop, the other panel
   (`copy_slot_image`), or the place's stored image (`load_slot_image_from_url`).
 
+Place Images has a **country** dropdown beside the missing-image filter, built
+from `places.country` in the loaded list (largest first). That column is typed
+by hand, so `_tidy_country()` in `backend.py` collapses whitespace and fixes the
+known misspellings ("Northen Ireland") on the way out; the counts under the
+search follow the chosen country. The placebar's **⚑ Mark** remembers the place
+on screen, with the country and filter it was marked under, and the sidebar's
+**↩ Resume** goes back to it; if it no longer shows under that filter (it has
+its images now, or was deleted) Resume selects the next place after it. The
+country, the filter and the mark are kept in
+`%LOCALAPPDATA%\VisitHistory\image-helper\place-images.json`
+(`get_place_images_state` / `save_place_images_state`), **not** `config.json`:
+the one-file exe unpacks that to a temporary folder each launch, so anything
+written there is lost on exit, and pywebview's private mode keeps no
+localStorage.
+
 Place Images panels also carry **adjustment buttons**: Brightness, Contrast,
 Colour and Warmth, each − / + in whole steps up to ±5, and Reset. They apply on
 top of Enhance, and the step counts go to `save_slot_crop()` as `adjust`. The
