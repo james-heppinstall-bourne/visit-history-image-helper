@@ -38,13 +38,6 @@ PLACE_IMAGES_STATE = os.path.join(
     "place-images.json",
 )
 
-# places.country is typed by hand in places: " England", "Northen Ireland".
-COUNTRY_FIXES = {"northen ireland": "Northern Ireland", "isle of man": "Isle of Man"}
-
-
-def _tidy_country(value):
-    text = " ".join((value or "").split())
-    return COUNTRY_FIXES.get(text.lower(), text)
 DEFAULT_CONFIG = {
     "crop_width": 1200,
     "crop_height": 600,
@@ -664,8 +657,6 @@ class Api(EmailApi):
                 if len(rows) < PAGE_SIZE:
                     break
                 offset += PAGE_SIZE
-            for place in all_places:
-                place["country"] = _tidy_country(place.get("country"))
             return {"places": all_places, "image_base_url": image_base_url}
         except Exception as e:
             return {"places": [], "image_base_url": "", "error": str(e)}

@@ -67,10 +67,10 @@ Both compose the same outputs through the same backend helpers (`apply_auto_enha
   (`copy_slot_image`), or the place's stored image (`load_slot_image_from_url`).
 
 Place Images has a **country** dropdown beside the missing-image filter, built
-from `places.country` in the loaded list (largest first). That column is typed
-by hand, so `_tidy_country()` in `backend.py` collapses whitespace and fixes the
-known misspellings ("Northen Ireland") on the way out; the counts under the
-search follow the chosen country. The placebar's **⚑ Mark** remembers the place
+from `places.country` in the loaded list (largest first), shown exactly as
+stored: a stray space or a misspelling appears as a country of its own, and is
+fixed in the table, not here (five such rows were corrected on 2 Dec 2026). The
+counts under the search follow the chosen country. The placebar's **⚑ Mark** remembers the place
 on screen, with the country and filter it was marked under, and the sidebar's
 **↩ Resume** goes back to it; if it no longer shows under that filter (it has
 its images now, or was deleted) Resume selects the next place after it. The
