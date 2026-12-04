@@ -1810,6 +1810,42 @@ class Api(EmailApi):
         except Exception as e:
             return {"subscriptions": [], "error": str(e)}
 
+    def get_app_active_days(self):
+        """Every (account, day) on which a signed-in account opened the app.
+
+        From public.app_active_days, which record_app_active_days() fills
+        hourly from app_logs and subscriptions.last_checked_at, both of which
+        forget (E:/code/VisitHistory/supabase_migration_app_active_days.sql).
+        It is called first here so today is current rather than up to an hour
+        old. The frontend decides who is returning, against the sign-up dates
+        it already holds.
+        """
+        try:
+            client = self._get_supabase_client()
+            if client is None:
+                return {"days": [], "error": "Supabase not configured"}
+            try:
+                client.rpc("record_app_active_days").execute()
+            except Exception as e:
+                text = str(e)
+                if "PGRST202" in text or "Could not find the function" in text:
+                    return {
+                        "days": [],
+                        "error": "app_active_days not found: run "
+                                 "supabase_migration_app_active_days.sql",
+                    }
+                # A failed refresh still leaves the hourly record to read
+            rows = self._fetch_all(
+                client, "app_active_days", "user_id, day",
+                lambda q: q.order("day").order("user_id"),
+            )
+            return {"days": rows}
+        except Exception as e:
+            text = str(e)
+            if "app_active_days" in text and ("PGRST205" in text or "does not exist" in text):
+                text = "app_active_days not found: run supabase_migration_app_active_days.sql"
+            return {"days": [], "error": text}
+
     def get_subscriptions(self, page=1, page_size=50, status="active"):
         """Current subscription state, one row per user, from every source.
 

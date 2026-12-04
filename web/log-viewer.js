@@ -51,6 +51,8 @@ let dashOffset = 0; // 0 = current period, -1 = previous, etc.
 let dashIncludeTest = false;
 let subscriptionRows = [];
 let subscriptionsLoadError = "";
+let appDayRows = []; // { user_id, day: "YYYY-MM-DD" }, one per account per day in the app
+let appDaysLoadError = "";
 
 // DOM
 const statusText = document.getElementById("status-text");
@@ -117,6 +119,7 @@ async function init() {
     renderUserList();
     renderDashboard();
     loadSubscriptionStarts();
+    loadAppActiveDays();
     statusText.textContent = users.length + " users loaded";
   } catch (e) {
     statusText.textContent = "Error loading users";
@@ -1238,6 +1241,9 @@ const signupsChart = document.getElementById("signups-chart");
 const dashSubStats = document.getElementById("dash-sub-stats");
 const dashSubChartSub = document.getElementById("dash-sub-chart-sub");
 const subsSignupsChart = document.getElementById("subs-signups-chart");
+const dashRetStats = document.getElementById("dash-ret-stats");
+const dashRetChartSub = document.getElementById("dash-ret-chart-sub");
+const returningChart = document.getElementById("returning-chart");
 const btnDashPrev = document.getElementById("btn-dash-prev");
 const btnDashNext = document.getElementById("btn-dash-next");
 const btnDashToday = document.getElementById("btn-dash-today");
@@ -1278,6 +1284,46 @@ function subscriptionDates() {
     if (!isNaN(d.getTime())) dates.push(d);
   }
   return dates;
+}
+
+// app_active_days is complete from the day it was started. Before that it
+// holds only what app_logs still had (information rows are kept 14 days, and
+// older app versions send fewer) and each account's latest launch.
+const APP_DAYS_COMPLETE_FROM = new Date(2026, 11, 4);
+
+// Days on which an account opened the app after the day it signed up, as
+// parallel arrays of dates and user ids, so a person counts once per bucket
+function returningAppDays() {
+  const signupDay = new Map();
+  for (const u of users) {
+    if (!u.created_at) continue;
+    if (!dashIncludeTest && isTestEmail(u.email)) continue;
+    signupDay.set(u.id, startOfDay(new Date(u.created_at)));
+  }
+  const dates = [];
+  const keys = [];
+  for (const r of appDayRows) {
+    const signedUp = signupDay.get(r.user_id);
+    if (!signedUp) continue; // a test account, or one since deleted
+    const p = String(r.day).split("-");
+    const d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    if (isNaN(d.getTime()) || d <= signedUp) continue;
+    dates.push(d);
+    keys.push(r.user_id);
+  }
+  return { dates: dates, keys: keys };
+}
+
+async function loadAppActiveDays() {
+  try {
+    const result = await pywebview.api.get_app_active_days();
+    appDaysLoadError = result.error || "";
+    appDayRows = result.days || [];
+  } catch (e) {
+    appDaysLoadError = String(e);
+    appDayRows = [];
+  }
+  renderDashboard();
 }
 
 async function loadSubscriptionStarts() {
@@ -1338,22 +1384,36 @@ function bucketKey(d, bucket) {
     : d.getFullYear() + "-" + d.getMonth();
 }
 
-// Every bucket in the window, pre-seeded at zero so quiet days still show a gap
-function bucketSignups(win, dates) {
+// Every bucket in the window, pre-seeded at zero so quiet days still show a gap.
+// With keys (parallel to dates), a bucket counts distinct keys, not events.
+function bucketSignups(win, dates, keys) {
   const buckets = [];
   const index = new Map();
   const cur = new Date(win.start);
   while (cur < win.end) {
     index.set(bucketKey(cur, win.bucket), buckets.length);
-    buckets.push({ date: new Date(cur), count: 0 });
+    buckets.push({ date: new Date(cur), count: 0, seen: keys ? new Set() : null });
     if (win.bucket === "day") cur.setDate(cur.getDate() + 1);
     else cur.setMonth(cur.getMonth() + 1);
   }
-  for (const d of dates) {
+  dates.forEach((d, n) => {
     const i = index.get(bucketKey(d, win.bucket));
-    if (i !== undefined) buckets[i].count++;
-  }
+    if (i === undefined) return;
+    if (keys) buckets[i].seen.add(keys[n]);
+    else buckets[i].count++;
+  });
+  if (keys) for (const b of buckets) b.count = b.seen.size;
   return buckets;
+}
+
+// Events in [start, end), or distinct keys among them when keys are given
+function countIn(dates, keys, start, end) {
+  if (!keys) return dates.filter((d) => d >= start && d < end).length;
+  const seen = new Set();
+  dates.forEach((d, n) => {
+    if (d >= start && d < end) seen.add(keys[n]);
+  });
+  return seen.size;
 }
 
 // Round the axis up to a whole-number 1/2/5 step, ~5 gridlines
@@ -1431,12 +1491,40 @@ function renderDashboard() {
     win,
     subscriptionDates()
   );
+
+  // A person counts once per day (or month), and once in the period's total
+  const returning = returningAppDays();
+  renderMetricSection(
+    {
+      statsEl: dashRetStats,
+      subEl: dashRetChartSub,
+      chartEl: returningChart,
+      plural: "returning users",
+      singular: "returning user",
+      hasData: appDayRows.length > 0 && users.length > 0,
+      emptyMessage: appDaysLoadError
+        ? "Could not load app activity: " + appDaysLoadError
+        : "No app activity recorded yet.",
+      extraTile: () => recentReturningTile(returning),
+      note: win.start < APP_DAYS_COMPLETE_FROM
+        ? "partial before " + APP_DAYS_COMPLETE_FROM.getDate() + " " +
+          MONTHS_SHORT[APP_DAYS_COMPLETE_FROM.getMonth()] + " " +
+          APP_DAYS_COMPLETE_FROM.getFullYear()
+        : "",
+    },
+    win,
+    returning.dates,
+    returning.keys
+  );
 }
 
-// Renders one "stat row + bar chart" pair for a single metric over the window
-function renderMetricSection(cfg, win, dates) {
-  const buckets = bucketSignups(win, dates);
-  const total = buckets.reduce((sum, b) => sum + b.count, 0);
+// Renders one "stat row + bar chart" pair for a single metric over the window.
+// keys, when given, makes every count a count of distinct people.
+function renderMetricSection(cfg, win, dates, keys) {
+  const buckets = bucketSignups(win, dates, keys);
+  const total = keys
+    ? countIn(dates, keys, win.start, win.end)
+    : buckets.reduce((sum, b) => sum + b.count, 0);
   const unit = win.bucket === "day" ? "day" : "month";
   const inProgress = dashRange !== "all" && new Date() < win.end;
 
@@ -1450,7 +1538,7 @@ function renderMetricSection(cfg, win, dates) {
     const prevEnd = inProgress
       ? new Date(prevWin.start.getTime() + (Date.now() - win.start.getTime()))
       : prevWin.end;
-    const prevTotal = dates.filter((d) => d >= prevWin.start && d < prevEnd).length;
+    const prevTotal = countIn(dates, keys, prevWin.start, prevEnd);
     delta = { prev: prevTotal, diff: total - prevTotal, inProgress: inProgress };
   }
 
@@ -1459,7 +1547,8 @@ function renderMetricSection(cfg, win, dates) {
   cfg.subEl.textContent =
     "Per " + unit + " · " + win.label +
     (inProgress ? " (in progress)" : "") +
-    (dashIncludeTest ? "" : " · excluding test accounts");
+    (dashIncludeTest ? "" : " · excluding test accounts") +
+    (cfg.note ? " · " + cfg.note : "");
 
   if (!cfg.hasData) {
     cfg.chartEl.innerHTML = '<div class="dash-empty">' + escapeHtml(cfg.emptyMessage) + "</div>";
@@ -1509,6 +1598,16 @@ function activeSubscriberTile() {
     if (s.is_subscribed) active++;
   }
   return statTile("Active subscribers", String(active), "Right now, all time");
+}
+
+// Also current state: the last 7 days including today, whatever period is shown
+function recentReturningTile(returning) {
+  const end = startOfDay(new Date());
+  end.setDate(end.getDate() + 1);
+  const start = new Date(end);
+  start.setDate(start.getDate() - 7);
+  const n = countIn(returning.dates, returning.keys, start, end);
+  return statTile("Last 7 days", String(n), "Returning users, today and the 6 days before");
 }
 
 function statTile(label, value, sub) {

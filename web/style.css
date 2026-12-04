@@ -1692,7 +1692,10 @@ body {
   margin-bottom: 14px;
 }
 
-#signups-chart {
+/* The tooltip is placed against the chart, so every chart must be positioned */
+#signups-chart,
+#subs-signups-chart,
+#returning-chart {
   position: relative;
 }
 
@@ -1764,6 +1767,14 @@ body {
 
 #subs-signups-chart .chart-col:hover .chart-bar {
   background: #63a3ff;
+}
+
+#returning-chart .chart-bar {
+  background: #2fb374;
+}
+
+#returning-chart .chart-col:hover .chart-bar {
+  background: #4fd08f;
 }
 
 .chart-col.is-empty:hover {
